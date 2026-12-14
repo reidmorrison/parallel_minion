@@ -4,6 +4,7 @@ source "https://rubygems.org"
 
 gem "amazing_print"
 gem "appraisal"
+gem "async", platform: :ruby
 gem "rake"
 gem "rubocop"
 gem "rubocop-minitest"

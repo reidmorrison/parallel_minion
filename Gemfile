@@ -4,6 +4,9 @@ gemspec
 
 gem "amazing_print"
 gem "appraisal"
+# Runs minions inside a Fiber scheduler, as Falcon does, in test/minion_fiber_scheduler_test.rb.
+# CRuby only, like Falcon itself: its io-event dependency does not build on JRuby.
+gem "async", platform: :ruby
 gem "rake"
 gem "rubocop"
 gem "rubocop-minitest"

@@ -3,7 +3,8 @@ layout: default
 title: Rails
 description: >-
   Rails integration: the railtie, carrying request context into a minion,
-  ActiveRecord scopes, database connections, the Rails executor, and testing.
+  ActiveRecord scopes, database connections, the Rails executor, Falcon and other fiber based
+  servers, and testing.
 ---
 
 
@@ -205,6 +206,47 @@ Two details worth knowing:
 * Context handlers registered with `register_context` run **inside** the executor. The executor
   resets `CurrentAttributes` when it starts, so a handler carrying `Current` across has to run
   inside it to survive. Parallel Minion arranges this for you.
+
+## Falcon and other fiber based servers
+
+Minions work under [Falcon](https://github.com/socketry/falcon), and anywhere else code runs
+inside an [Async](https://github.com/socketry/async) reactor. There is nothing to configure in
+Parallel Minion itself.
+
+Falcon serves each request on its own fiber, with many requests sharing one thread. A minion
+created from one of those fibers is still a thread of its own. While `#result` waits for it, the
+request's fiber hands control back to the scheduler, so the other requests sharing the thread
+carry on being served. `:timeout` and `:on_timeout` behave exactly as they do on a threaded
+server.
+
+Rails itself should run with fiber isolation under Falcon:
+
+<!-- doc-test: skip needs a Rails application -->
+~~~ruby
+# config/application.rb, inside the Application class
+config.active_support.isolation_level = :fiber
+~~~
+
+That makes `CurrentAttributes`, and each request's ActiveRecord connection, belong to the
+request's fiber rather than to the thread it shares with other requests. Without it, requests on
+the same thread overwrite each other's `Current` values, and the minions they create inherit the
+mix-up.
+
+Context handlers need no changes. `capture` runs in the fiber creating the minion, and
+`Thread.current[...]`, despite its name, is local to that fiber. So each minion is handed the
+context of the request that created it.
+
+Two things work differently than on a threaded server:
+
+* **Pool size.** The formula under [Database connections](#database-connections) assumes one
+  request per thread. A Falcon process serves many requests at once, each holding its own
+  connection under fiber isolation, so size the pool for the requests in flight per process, each
+  plus its minions.
+* **A minion's block runs on an ordinary thread**, with no scheduler. A library that is not fiber
+  aware blocks only the minion's own thread, rather than every request sharing the caller's,
+  provided it releases the GVL while it waits.
+
+Async and Falcon need CRuby, so this is tested on CRuby only.
 
 ## Disabling minions
 
