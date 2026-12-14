@@ -22,7 +22,7 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   caller waits for it forever unless it set `:timeout`. Run minions inline in development.
   Applications with `config.allow_concurrency = false` keep running minions outside the
   executor, since Rails then runs one executor block at a time and the minion's caller is
-  already in one.
+  already in one. Make that setting in `config/application.rb` or an environment file.
 - Ruby 3.2 is now the minimum supported runtime, up from 2.5 in v1.4. Earlier versions are end of
   life and are no longer tested. CRuby 3.2, 3.3, 3.4 and 4.0 are tested, along with JRuby 10.0 and
   10.1.

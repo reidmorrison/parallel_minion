@@ -1001,11 +1001,16 @@ executor is what gives that thread the framework's own semantics: reloading is h
 minion runs, and ActiveRecord connections and the query cache are managed the way Rails manages
 them for a request.
 
-Nothing needs configuring. To opt out:
+Nothing needs configuring. To opt out, do it in an initializer:
 
 ~~~ruby
+# config/initializers/parallel_minion.rb
 ParallelMinion::Minion.executor = nil
 ~~~
+
+Not in `config/application.rb` or an environment file, not even as
+`config.parallel_minion.executor = nil`: the railtie assigns the executor after both have been
+read, and would replace it.
 
 Four details worth knowing:
 
@@ -1026,9 +1031,12 @@ Four details worth knowing:
   waiting on it. Rails itself has not taken that lock since it moved to Zeitwerk.
 * **With `config.allow_concurrency = false`, minions run outside the executor.** Rails then runs
   one executor block at a time, and a minion's caller is already inside one, so a minion could
-  never start. They run as they did before 2.0 instead, still in parallel with each other. If your
-  code really is not thread safe, which is what that setting declares, run minions inline, as
-  described under [Disabling minions](#disabling-minions).
+  never start. They run as they did before 2.0 instead, still in parallel with each other. Make
+  the setting in `config/application.rb` or an environment file, as usual. Made in
+  `config/initializers` it still works, except that minions created while the application boots
+  may run inside the executor. In an `after_initialize` hook declared there, it comes too late to
+  be seen at all. If your code really is not thread safe, which is what that setting declares,
+  run minions inline, as described under [Disabling minions](#disabling-minions).
 
 ## Falcon and other fiber based servers
 
@@ -1385,10 +1393,15 @@ needs `register_context` instead. See [Rails](https://minion.reidmorrison.com/ra
 The Rails executor each minion runs inside. Assigned automatically by the railtie.
 
 ~~~ruby
+# config/initializers/parallel_minion.rb
 ParallelMinion::Minion.executor = nil   # opt out
 ~~~
 
-Default: `nil` without Rails, `Rails.application.executor` with it
+Opt out in an initializer, as above. Set in `config/application.rb` or an environment file, it is
+replaced by the railtie.
+
+Default: `nil` without Rails, `Rails.application.executor` with it, unless the application sets
+`config.allow_concurrency = false`. See [Rails](https://minion.reidmorrison.com/rails.html#the-rails-executor).
 
 ### `.started_log_level` / `.completed_log_level`
 
@@ -1477,14 +1490,18 @@ managed the way Rails manages them during a request.
 
 **Who is affected.** Rails applications. There is nothing to configure, and for most applications
 this only removes surprises rather than creating them. The exception is development, below.
-Applications that set `config.allow_concurrency = false` are not affected at all: minions run
-outside the executor there, as before.
+Applications that set `config.allow_concurrency = false` in `config/application.rb` or an
+environment file are not affected at all: minions run outside the executor there, as before. For
+the setting made anywhere else, see [The Rails executor](https://minion.reidmorrison.com/rails.html#the-rails-executor).
 
-**What to do.** Nothing, unless you have a reason to opt out:
+**What to do.** Nothing, unless you have a reason to opt out, which goes in an initializer:
 
 ~~~ruby
+# config/initializers/parallel_minion.rb
 ParallelMinion::Minion.executor = nil
 ~~~
+
+Not in `config/application.rb` or an environment file, where the railtie would replace it.
 
 **In development**, with code reloading enabled, a minion can deadlock with a reload started by
 another request: the minion waits for the reload, and the reload waits for the request waiting on

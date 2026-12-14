@@ -258,10 +258,15 @@ needs `register_context` instead. See [Rails](rails.html#activerecord-scopes).
 The Rails executor each minion runs inside. Assigned automatically by the railtie.
 
 ~~~ruby
+# config/initializers/parallel_minion.rb
 ParallelMinion::Minion.executor = nil   # opt out
 ~~~
 
-Default: `nil` without Rails, `Rails.application.executor` with it
+Opt out in an initializer, as above. Set in `config/application.rb` or an environment file, it is
+replaced by the railtie.
+
+Default: `nil` without Rails, `Rails.application.executor` with it, unless the application sets
+`config.allow_concurrency = false`. See [Rails](rails.html#the-rails-executor).
 
 ### `.started_log_level` / `.completed_log_level`
 

@@ -187,12 +187,18 @@ new thread reaches the minion body whenever it is first scheduled, which can be 
 happens to be set at that later moment. That surfaced as a rare CI failure where a fire-and-forget
 minion from an earlier test fired the *next* test's `to_complete` hook.
 
-The railtie leaves `Minion.executor` unset when `config.allow_concurrency` is `false`. Rails then
+The railtie withdraws `Minion.executor` when `config.allow_concurrency` is `false`. Rails then
 registers a hook that holds one process wide monitor for the whole of every executor run, so a
 minion entering the executor waits for its caller's run to end, while the caller waits for it in
 `#result`: a deadlock in every environment. Minions run outside the executor there, as in 1.x. The
 decision belongs to the railtie, which owns reading the application's configuration; `Minion` only
-uses whatever executor it is given. `test/railtie_test.rb` covers both settings.
+uses whatever executor it is given. It decides in its initializer, and again in an
+`after_initialize` hook registered from there: railtie initializers run before the application's
+`config/initializers`, and Rails reads the setting only after every `after_initialize` hook.
+Registered from the initializer, the hook runs after those from `config/application.rb` and the
+environment files. Keep the check in the initializer too: with only the late one, minions created
+while booting enter the executor, and one whose thread starts after Rails installs its lock holds
+that lock and stops every request. `test/railtie_test.rb` covers the setting made in each place.
 
 Only the threaded path is wrapped. Inline minions run in the caller's thread, which already has the
 caller's execution context, and wrapping it would reset that thread's `CurrentAttributes` when the

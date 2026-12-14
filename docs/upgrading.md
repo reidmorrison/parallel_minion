@@ -57,14 +57,18 @@ managed the way Rails manages them during a request.
 
 **Who is affected.** Rails applications. There is nothing to configure, and for most applications
 this only removes surprises rather than creating them. The exception is development, below.
-Applications that set `config.allow_concurrency = false` are not affected at all: minions run
-outside the executor there, as before.
+Applications that set `config.allow_concurrency = false` in `config/application.rb` or an
+environment file are not affected at all: minions run outside the executor there, as before. For
+the setting made anywhere else, see [The Rails executor](rails.html#the-rails-executor).
 
-**What to do.** Nothing, unless you have a reason to opt out:
+**What to do.** Nothing, unless you have a reason to opt out, which goes in an initializer:
 
 ~~~ruby
+# config/initializers/parallel_minion.rb
 ParallelMinion::Minion.executor = nil
 ~~~
+
+Not in `config/application.rb` or an environment file, where the railtie would replace it.
 
 **In development**, with code reloading enabled, a minion can deadlock with a reload started by
 another request: the minion waits for the reload, and the reload waits for the request waiting on

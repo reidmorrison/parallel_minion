@@ -48,10 +48,26 @@ module ParallelMinion # :nodoc:
     # of every executor run, so that only one runs at a time, and a Minion's caller is already
     # inside one. A Minion could never enter the executor: it would wait for its caller, while
     # its caller waits for it in #result. Minions run outside the executor then, as they did
-    # before 2.0. Read here, so set it in config/application.rb or an environment file, as is
-    # usual, rather than in a later initializer.
+    # before 2.0.
+    #
+    # Rails reads that setting only once initialization is over, so it may also be made in
+    # config/initializers or in an after_initialize hook, which run after this. So it is checked
+    # again then, by a hook registered here, which runs after those from config/application.rb
+    # and the environment files, but not after any registered from config/initializers. Minions
+    # created before then still run inside the executor. Only the executor assigned here is
+    # withdrawn: an application that set another keeps it. A `false` already made when this
+    # runs is final, even if config/initializers sets it back: without more state, this could
+    # not tell an executor it should assign then from an opt-out it must not undo.
     initializer "parallel_minion.executor" do |app|
-      ::ParallelMinion::Minion.executor = app.executor unless app.config.allow_concurrency == false
+      next if app.config.allow_concurrency == false
+
+      ::ParallelMinion::Minion.executor = app.executor
+      app.config.after_initialize do
+        next unless app.config.allow_concurrency == false
+        next unless ::ParallelMinion::Minion.executor.equal?(app.executor)
+
+        ::ParallelMinion::Minion.executor = nil
+      end
     end
   end
 end
