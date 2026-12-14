@@ -15,7 +15,7 @@ description: >-
 ## Upgrading to v2.0
 
 Most applications need no code changes. The minimum Ruby and Semantic Logger versions have gone
-up, two behaviours changed, and one new setting is worth applying deliberately.
+up, three behaviours changed, and one new setting is worth applying deliberately.
 
 ### Ruby 3.2 is now the minimum
 
@@ -38,8 +38,28 @@ tags, named tags and silence level into its own thread.
 **Who is affected.** Anyone on Semantic Logger 5.0, 5.1 or 5.2. Bundler resolves this for you,
 upgrading Semantic Logger along with Parallel Minion unless something else holds it back.
 
-**What to do.** Usually nothing. A minion created inside `SemanticLogger.silence` is now silenced
-too, where before it logged at its usual level.
+**What to do.** Usually nothing.
+
+### A minion created inside `silence` is silenced too
+
+A minion's thread now takes the calling thread's silence level along with its tags and named
+tags. v1.4 ran a threaded minion at its usual log level even when it was created inside
+`SemanticLogger.silence`, while an inline minion, running in the caller's thread, was already
+silenced.
+
+**Who is affected.** Code that creates minions inside a `silence` block, on any Semantic Logger
+version.
+
+**What changes.** The minion's "Started" and "Completed" entries are suppressed, like the other
+entries in the block. A failure is still logged on Semantic Logger v6, at an
+`:on_exception_level` that the silence level lets through. Semantic Logger v5 logs nothing for
+it: its `measure` writes nothing at all when the completed level is silenced, so it never reaches
+the exception, and it drops the minion's `:metric` too.
+
+**What to do.** A minion whose `#result` is called still raises its exception in the caller, so
+nothing is lost there. For a minion whose result is ignored, set an `:on_exception_level` that the
+silence level lets through. On Semantic Logger v5, create it outside the `silence` block instead,
+so that its failure is logged.
 
 ### `#completed?` no longer reports a blocked minion as finished
 

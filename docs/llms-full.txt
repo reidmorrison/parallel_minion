@@ -1274,6 +1274,11 @@ ParallelMinion::Minion.new(
 end
 ~~~
 
+Inside a `SemanticLogger.silence` block, this log is written as long as the silence level lets
+`:on_exception_level` through, on Semantic Logger v6. Semantic Logger v5 writes nothing for a
+minion whose completed level is silenced, its failure included, so there create such a minion
+outside any `silence` block.
+
 ## Instance methods
 
 ### `#result`
@@ -1435,7 +1440,8 @@ The minion's thread is named after its `:description`, so every log entry writte
 is attributable to that minion. Semantic Logger tags and named tags from the calling thread are
 carried across automatically, so a request id set with `SemanticLogger.tagged` appears on the
 minion's entries too. So is the silence level, so a minion created inside
-`SemanticLogger.silence` is silenced too.
+`SemanticLogger.silence` is silenced too, though on Semantic Logger v6 it still logs a failure
+at an `:on_exception_level` that the silence level lets through.
 
 An inline minion logs under the name `Inline` rather than `Minion`, so the two are easy to tell
 apart in a log file.
@@ -1450,7 +1456,7 @@ apart in a log file.
 ## Upgrading to v2.0
 
 Most applications need no code changes. The minimum Ruby and Semantic Logger versions have gone
-up, two behaviours changed, and one new setting is worth applying deliberately.
+up, three behaviours changed, and one new setting is worth applying deliberately.
 
 ### Ruby 3.2 is now the minimum
 
@@ -1473,8 +1479,28 @@ tags, named tags and silence level into its own thread.
 **Who is affected.** Anyone on Semantic Logger 5.0, 5.1 or 5.2. Bundler resolves this for you,
 upgrading Semantic Logger along with Parallel Minion unless something else holds it back.
 
-**What to do.** Usually nothing. A minion created inside `SemanticLogger.silence` is now silenced
-too, where before it logged at its usual level.
+**What to do.** Usually nothing.
+
+### A minion created inside `silence` is silenced too
+
+A minion's thread now takes the calling thread's silence level along with its tags and named
+tags. v1.4 ran a threaded minion at its usual log level even when it was created inside
+`SemanticLogger.silence`, while an inline minion, running in the caller's thread, was already
+silenced.
+
+**Who is affected.** Code that creates minions inside a `silence` block, on any Semantic Logger
+version.
+
+**What changes.** The minion's "Started" and "Completed" entries are suppressed, like the other
+entries in the block. A failure is still logged on Semantic Logger v6, at an
+`:on_exception_level` that the silence level lets through. Semantic Logger v5 logs nothing for
+it: its `measure` writes nothing at all when the completed level is silenced, so it never reaches
+the exception, and it drops the minion's `:metric` too.
+
+**What to do.** A minion whose `#result` is called still raises its exception in the caller, so
+nothing is lost there. For a minion whose result is ignored, set an `:on_exception_level` that the
+silence level lets through. On Semantic Logger v5, create it outside the `silence` block instead,
+so that its failure is logged.
 
 ### `#completed?` no longer reports a blocked minion as finished
 

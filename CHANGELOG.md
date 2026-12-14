@@ -31,7 +31,10 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   logging context to its own thread with `SemanticLogger.context` and
   `SemanticLogger.with_context`, which 5.3 added. The context includes the silence level, so a
   minion created inside `SemanticLogger.silence` is now silenced too, where before it got only
-  the tags and named tags.
+  the tags and named tags. On Semantic Logger v6 its failure log is still written at an
+  `:on_exception_level` that the silence level lets through. On v5 it is not, and neither is its
+  `:metric`, since v5's `measure` writes nothing when the completed level is silenced. An inline
+  minion already behaved this way.
 
 ### Added
 
