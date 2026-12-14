@@ -169,6 +169,14 @@ after which a reload from another thread hung. `test/minion_fiber_scheduler_test
 comes back, and `test/minion_executor_test.rb` checks that a minion still autoloads while its
 caller waits.
 
+With reloading enabled, a minion and a code reload can deadlock. Once another thread is waiting to
+reload, the executor's `start_running` blocks a new minion until the reload has run, and the reload
+waits for every running request, including the minion's caller waiting in `#result`. Only
+`:timeout` bounds it. It holds for any executor-wrapped thread a request waits on, on every Rails
+version, so it is documented in `docs/rails.md` rather than worked around. Do not "fix" it by
+yielding the caller's shares compatibly with unloading: that lets a reload run under a request
+that is mid-execution, which is what the interlock exists to prevent.
+
 `with_executor` uses `@executor`, captured by `run`, and must not read `Minion.executor` itself. A
 new thread reaches the minion body whenever it is first scheduled, which can be well after
 `Minion.new` returned, so reading the class setting in there binds the minion to whatever executor

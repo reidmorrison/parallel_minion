@@ -16,7 +16,10 @@ This project adheres to [Semantic Versioning](http://semver.org/).
 - Under Rails, minions now run inside the application executor, which the railtie assigns. The
   minion thread gets the framework's own semantics: reloading is held off while it runs, and
   ActiveRecord connections and the query cache are returned the way Rails does it. Set
-  `ParallelMinion::Minion.executor = nil` after initialization to opt out.
+  `ParallelMinion::Minion.executor = nil` after initialization to opt out. With reloading
+  enabled, as in development, a minion created while another request waits to reload code
+  cannot start until its caller finishes, so its caller waits for it forever unless it set
+  `:timeout`. Run minions inline in development.
 - Ruby 3.2 is now the minimum supported runtime, up from 2.5 in v1.4. Earlier versions are end of
   life and are no longer tested. CRuby 3.2, 3.3, 3.4 and 4.0 are tested, along with JRuby 10.0 and
   10.1.

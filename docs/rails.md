@@ -199,13 +199,20 @@ Nothing needs configuring. To opt out:
 ParallelMinion::Minion.executor = nil
 ~~~
 
-Two details worth knowing:
+Three details worth knowing:
 
 * Only minions that run on their own thread are wrapped. An inline minion runs in the calling
   thread, which already has the caller's execution context.
 * Context handlers registered with `register_context` run **inside** the executor. The executor
   resets `CurrentAttributes` when it starts, so a handler carrying `Current` across has to run
   inside it to survive. Parallel Minion arranges this for you.
+* **With reloading enabled, as in development, a minion can deadlock with a code reload.** Once
+  another request is waiting to reload code, a new minion cannot enter the executor until the
+  reload has run, and the reload waits for every request already running, including the one
+  waiting on that minion. Without a `:timeout`, both wait forever. Any thread in the Rails executor
+  that a request waits on behaves the same way, on every Rails version. Run minions inline in
+  development, as [Disabling minions](#disabling-minions) recommends, or give the wait a
+  `:timeout`.
 
 ## Falcon and other fiber based servers
 
@@ -262,7 +269,8 @@ end
 ~~~
 
 This is worth doing in development. The block runs on your own stack, so a breakpoint inside a
-minion behaves normally and backtraces make sense.
+minion behaves normally and backtraces make sense. It also rules out the deadlock with code
+reloading described under [The Rails executor](#the-rails-executor).
 
 It is also useful in production, for two things covered in [Tuning](tuning.html#step-8-prove-the-benefit):
 proving what minions are actually buying you, and ruling concurrency in or out when something is
