@@ -27,7 +27,7 @@ than failing at runtime, so this surfaces immediately.
 **What to do.** Upgrade Ruby to 3.2 or later, or stay on v1.4. Every Ruby before 3.2 is now past
 its end of life and no longer receives security fixes.
 
-Both CRuby and JRuby are tested, on Ruby 3.2, 3.3, 3.4 and 4.0.
+CRuby 3.2, 3.3, 3.4 and 4.0 are tested, along with JRuby 10.0 and 10.1.
 
 ### `#completed?` no longer reports a blocked minion as finished
 

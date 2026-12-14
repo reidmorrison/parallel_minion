@@ -34,6 +34,15 @@ jobs:
           - rails: "8.1"
             ruby: "4.0"
 
+          # JRuby has no GVL, so it runs minions truly in parallel and is where a missing
+          # happens-before edge shows up; CRuby hides it. ActiveRecord on JRuby needs AR-JDBC,
+          # which has no Rails 8 release yet, so JRuby runs against Rails 7.2.
+          - rails: "7.2"
+            ruby: "jruby-10.0"
+
+          - rails: "7.2"
+            ruby: "jruby-10.1"
+
     env:
       BUNDLE_GEMFILE: gemfiles/rails_${{ matrix.rails }}.gemfile
       DISPLAY: ":99.0"

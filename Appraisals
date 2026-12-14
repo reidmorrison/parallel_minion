@@ -1,5 +1,8 @@
 appraise "rails_7.2" do
   gem "activerecord", "~> 7.2"
+  # ActiveRecord on JRuby needs AR-JDBC, which has no release for Rails 8 yet. So JRuby runs
+  # the database tests against Rails 7.2 only.
+  gem "activerecord-jdbcsqlite3-adapter", "~> 72.0", platform: :jruby
 end
 
 appraise "rails_8.0" do

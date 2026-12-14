@@ -154,11 +154,13 @@ Three things to notice, all covered step by step in the [Guide](guide.html):
 
 ## Compatibility
 
-Parallel Minion requires Ruby 3.2 or greater, and is tested against Ruby 3.2, 3.3, 3.4 and 4.0,
-on both CRuby and JRuby.
+Parallel Minion requires Ruby 3.2 or greater, and is tested on CRuby 3.2, 3.3, 3.4 and 4.0, and on
+JRuby 10.0 and 10.1.
 
-Rails is optional. When present, Rails 7.2, 8.0 and 8.1 are tested. Parallel Minion works
-without Rails or ActiveRecord, in which case the Rails specific behaviour is simply not used.
+Rails is optional. When present, Rails 7.2, 8.0 and 8.1 are tested. JRuby is tested against
+Rails 7.2 only, since ActiveRecord's JDBC adapter has no Rails 8 release yet. Parallel Minion
+works without Rails or ActiveRecord, in which case the Rails specific behaviour is simply not
+used.
 
 Minions also work under Falcon and other fiber based servers; see
 [Rails](rails.html#falcon-and-other-fiber-based-servers).

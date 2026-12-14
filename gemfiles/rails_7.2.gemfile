@@ -16,5 +16,6 @@ gem "base64"
 gem "bigdecimal"
 gem "minitest", ">= 5.1", "< 6"
 gem "sqlite3", ">= 1.4", platform: :ruby
+gem "activerecord-jdbcsqlite3-adapter", "~> 72.0", platform: :jruby
 
 gemspec path: "../"
