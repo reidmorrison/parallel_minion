@@ -11,6 +11,7 @@ gem "rubocop-minitest"
 gem "rubocop-rake"
 gem "simplecov", require: false
 gem "solargraph"
+gem "zeitwerk"
 gem "activerecord", "~> 8.1.1"
 gem "base64"
 gem "bigdecimal"

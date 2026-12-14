@@ -2,6 +2,7 @@ require_relative "test_helper"
 require "active_support"
 require "active_support/executor"
 require "active_support/current_attributes"
+require "active_support/dependencies"
 # Async needs CRuby, as Falcon does, since its io-event dependency does not build on JRuby
 require "async" unless RUBY_ENGINE == "jruby"
 
@@ -101,6 +102,27 @@ class MinionFiberSchedulerTest < Minitest::Test
 
         assert_equal [["first", ["first"]], ["second", ["second"]]], requests.map(&:wait)
       end
+    end
+
+    it "keep the caller's share of the reloading interlock while #result waits" do
+      interlock = ActiveSupport::Dependencies.interlock
+      # On a thread of its own, so that a leaked share cannot outlive this test on the test thread
+      shares = Thread.new do
+        Sync do |task|
+          # Two overlapping requests on one thread, each holding a share as the Rails executor does
+          # when reloading is enabled. Rails counts shares per thread, so had #result yielded its
+          # shares, it would have given up the other request's too, and restored them only after
+          # that request had already tried to return its share, leaving one behind for good.
+          other   = task.async { interlock.running { sleep 0.05 } }
+          waiting = task.async { interlock.running { ParallelMinion::Minion.new(description: "Test") { sleep 0.1 }.result } }
+          [waiting, other].each(&:wait)
+        end
+        held = nil
+        interlock.raw_state { |state| held = state.dig(Thread.current, :sharing) }
+        held
+      end.value
+
+      assert_equal 0, shares.to_i
     end
 
     # Rails requires `config.active_support.isolation_level = :fiber` under Falcon, which keeps

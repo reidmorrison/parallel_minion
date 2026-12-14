@@ -155,14 +155,19 @@ surfaces from `cleanup`'s own `rescue` and is recorded in `@exception`.
 wraps the thread body in it. That is what gives a thread Rails knows nothing about the framework's
 own semantics: reloading held off for the duration, connections and query cache returned at the end.
 
-Two ordering constraints, both load-bearing:
+The executor must be **outside** `run_in_context`. It calls `CurrentAttributes.clear_all` from both
+its run and complete hooks, so contexts applied outside it are wiped before the task runs.
+`test/minion_executor_test.rb` locks this in and fails if the nesting is swapped.
 
-- The executor must be **outside** `run_in_context`. It calls `CurrentAttributes.clear_all` from
-  both its run and complete hooks, so contexts applied outside it are wiped before the task runs.
-  `test/minion_executor_test.rb` locks this in and fails if the nesting is swapped.
-- `#result` waits inside `interlock.permit_concurrent_loads`. The waiting thread is usually in the
-  executor itself holding the interlock, and a minion that autoloads while the caller blocks on it
-  deadlocks. Real on Rails 7.2, a no-op from 8.1 where Zeitwerk retired the loading interlock.
+`#result` deliberately does **not** wait inside `interlock.permit_concurrent_loads`, which it did
+until shortly before 2.0. That call yields the caller's shares of the reloading interlock so that
+another thread can take the *load* lock, and only the classic autoloader ever took it: with
+Zeitwerk nothing does, so on Rails 7.2 and 8.0 it prevented nothing, and from 8.1 it is a no-op.
+It did harm. Shares are counted per thread, so under Falcon one request fiber yielding gave up the
+shares of every fiber on the thread, and overlapping requests could leave one behind for good,
+after which a reload from another thread hung. `test/minion_fiber_scheduler_test.rb` fails if it
+comes back, and `test/minion_executor_test.rb` checks that a minion still autoloads while its
+caller waits.
 
 `with_executor` uses `@executor`, captured by `run`, and must not read `Minion.executor` itself. A
 new thread reaches the minion body whenever it is first scheduled, which can be well after

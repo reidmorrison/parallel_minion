@@ -55,9 +55,6 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   `if defined?(ActiveRecord)` decided at load time whether the method existed, while its caller
   tests `defined?(ActiveRecord::Base)` at run time, so whenever ActiveRecord finished loading
   after this class did, every threaded minion raised `NoMethodError`.
-- `#result` waits inside `ActiveSupport::Dependencies.interlock.permit_concurrent_loads`, so a
-  minion that autoloads while its caller is blocked on it cannot deadlock against it. Applies to
-  Rails 7.2; from Rails 8.1 the loading interlock no longer exists.
 
 ### Security
 

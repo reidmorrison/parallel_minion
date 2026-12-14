@@ -383,7 +383,12 @@ module ParallelMinion
           min_duration: 0.01,
           metric:       wait_metric
         ) do
-          if permit_concurrent_loads { @thread.join(ms.nil? ? nil : ms / 1000) }.nil?
+          # Waits holding this thread's share of the Rails reloading interlock, if it has one,
+          # rather than yielding it. Rails counts shares per thread, so under a Fiber scheduler,
+          # yielding gives up the shares of every request fiber on the thread and can leave one
+          # behind for good. Nothing a minion does needs the shares yielded: Zeitwerk never
+          # takes the load lock that yielding is for.
+          if @thread.join(ms.nil? ? nil : ms / 1000).nil?
             @timed_out = true
             @thread.raise(@on_timeout.new("Minion: #{description} timed out")) if @on_timeout
             logger.warn("Timed out waiting for: #{description}")
@@ -396,7 +401,7 @@ module ParallelMinion
         # Ruby implementations with a relaxed memory model (JRuby, TruffleRuby) can read
         # stale values here, silently dropping an exception raised inside the minion.
         # Joining an already dead thread returns immediately.
-        permit_concurrent_loads { @thread.join }
+        @thread.join
       end
 
       @timed_out = false
@@ -560,21 +565,6 @@ module ParallelMinion
     # now, so which executor a Minion belongs to is decided in the calling thread.
     def with_executor(&block)
       @executor ? @executor.wrap(&block) : block.call
-    end
-
-    # Wait for the Minion without holding Rails back from reloading in the meantime.
-    #
-    # The waiting thread is usually inside the executor itself, holding the interlock, and
-    # cannot release it until the Minion it is blocked on returns. A Minion that autoloads
-    # in that window deadlocks against it.
-    #
-    # Only relevant when the Minion runs in the executor to begin with. This is a no-op as
-    # of Rails 8.1, where the loading interlock went away with the move to Zeitwerk, and
-    # does real work on the Rails versions before it.
-    def permit_concurrent_loads(&block)
-      return block.call unless @executor && defined?(ActiveSupport::Dependencies)
-
-      ActiveSupport::Dependencies.interlock.permit_concurrent_loads(&block)
     end
 
     # Capture the registered application context in the thread creating the Minion.

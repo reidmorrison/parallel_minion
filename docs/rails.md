@@ -211,7 +211,7 @@ Two details worth knowing:
 
 Minions work under [Falcon](https://github.com/socketry/falcon), and anywhere else code runs
 inside an [Async](https://github.com/socketry/async) reactor. There is nothing to configure in
-Parallel Minion itself, apart from a development caveat for Rails 7.2 and 8.0 below.
+Parallel Minion itself.
 
 Falcon serves each request on its own fiber, with many requests sharing one thread. A minion
 created from one of those fibers is still a thread of its own. While `#result` waits for it, the
@@ -236,7 +236,7 @@ Context handlers need no changes. `capture` runs in the fiber creating the minio
 `Thread.current[...]`, despite its name, is local to that fiber. So each minion is handed the
 context of the request that created it.
 
-Three things work differently than on a threaded server:
+Two things work differently than on a threaded server:
 
 * **Pool size.** The formula under [Database connections](#database-connections) assumes one
   request per thread. A Falcon process serves many requests at once, each holding its own
@@ -245,14 +245,6 @@ Three things work differently than on a threaded server:
 * **A minion's block runs on an ordinary thread**, with no scheduler. A library that is not fiber
   aware blocks only the minion's own thread, rather than every request sharing the caller's,
   provided it releases the GVL while it waits.
-* **Rails 7.2 and 8.0 with reloading enabled, as in development.** Rails counts shares of its
-  reloading lock per thread, not per fiber, and on those versions a request waiting in `#result`
-  gives up the shares of every request on its thread. When requests overlap, one share can be left
-  behind for good. From then on a code reload from any other thread hangs, and while it waits, so
-  does every new request on another thread and every new minion. Run minions inline in
-  development, as [Disabling minions](#disabling-minions) suggests anyway, or move to Rails 8.1,
-  where waiting no longer gives up any shares. With reloading off, as in production, Rails does
-  not take the lock at all.
 
 Async and Falcon need CRuby, so this is tested on CRuby only.
 
