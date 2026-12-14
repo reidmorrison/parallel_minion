@@ -166,12 +166,16 @@ Zeitwerk nothing does, so on Rails 7.2 and 8.0 it prevented nothing, and from 8.
 It did harm. Shares are counted per thread, so under Falcon one request fiber yielding gave up the
 shares of every fiber on the thread, and overlapping requests could leave one behind for good,
 after which a reload from another thread hung. `test/minion_fiber_scheduler_test.rb` fails if it
-comes back, and `test/minion_executor_test.rb` checks that a minion still autoloads while its
-caller waits.
+comes back on Rails 7.2 or 8.0, provided the test keeps `Minion.executor` set, since only a minion
+in the executor ever yielded. `test/minion_executor_test.rb` checks that a minion still autoloads
+while its caller waits. The one thing the change gave up: on Rails 7.2 and 8.0, a minion that calls
+`ActiveSupport::Dependencies.load_interlock` itself now deadlocks against its waiting caller.
+Rails does not call it, and docs/rails.md says so.
 
-With reloading enabled, a minion and a code reload can deadlock. Once another thread is waiting to
-reload, the executor's `start_running` blocks a new minion until the reload has run, and the reload
-waits for every running request, including the minion's caller waiting in `#result`. Only
+With reloading enabled, a minion and a code reload can deadlock. The minion enters the executor
+when its thread first runs, not in `Minion.new`. Once another thread is waiting to reload, the
+executor's `start_running` blocks a minion that has not entered yet until the reload has run, and
+the reload waits for every running request, including the minion's caller waiting in `#result`. Only
 `:timeout` bounds it. It holds for any executor-wrapped thread a request waits on, on every Rails
 version, so it is documented in `docs/rails.md` rather than worked around. Do not "fix" it by
 yielding the caller's shares compatibly with unloading: that lets a reload run under a request

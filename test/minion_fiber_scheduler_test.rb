@@ -105,8 +105,11 @@ class MinionFiberSchedulerTest < Minitest::Test
     end
 
     it "keep the caller's share of the reloading interlock while #result waits" do
+      # Only a minion in the executor ever yielded the interlock, as it does under Rails
+      ParallelMinion::Minion.executor = Class.new(ActiveSupport::Executor)
       interlock = ActiveSupport::Dependencies.interlock
-      # On a thread of its own, so that a leaked share cannot outlive this test on the test thread
+      # On a thread of its own, so that a leaked share is not held by the test thread. It would
+      # still stay in the process wide interlock, which no other test takes exclusively.
       shares = Thread.new do
         Sync do |task|
           # Two overlapping requests on one thread, each holding a share as the Rails executor does

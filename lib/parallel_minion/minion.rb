@@ -386,8 +386,9 @@ module ParallelMinion
           # Waits holding this thread's share of the Rails reloading interlock, if it has one,
           # rather than yielding it. Rails counts shares per thread, so under a Fiber scheduler,
           # yielding gives up the shares of every request fiber on the thread and can leave one
-          # behind for good. Nothing a minion does needs the shares yielded: Zeitwerk never
-          # takes the load lock that yielding is for.
+          # behind for good. Rails itself never needs them yielded, since Zeitwerk never takes
+          # the load lock that yielding is for. Only a minion calling
+          # `ActiveSupport::Dependencies.load_interlock` itself does, on Rails 7.2 and 8.0.
           if @thread.join(ms.nil? ? nil : ms / 1000).nil?
             @timed_out = true
             @thread.raise(@on_timeout.new("Minion: #{description} timed out")) if @on_timeout

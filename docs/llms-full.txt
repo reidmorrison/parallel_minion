@@ -1014,13 +1014,16 @@ Three details worth knowing:
 * Context handlers registered with `register_context` run **inside** the executor. The executor
   resets `CurrentAttributes` when it starts, so a handler carrying `Current` across has to run
   inside it to survive. Parallel Minion arranges this for you.
-* **With reloading enabled, as in development, a minion can deadlock with a code reload.** Once
-  another request is waiting to reload code, a new minion cannot enter the executor until the
-  reload has run, and the reload waits for every request already running, including the one
-  waiting on that minion. Without a `:timeout`, both wait forever. Any thread in the Rails executor
-  that a request waits on behaves the same way, on every Rails version. Run minions inline in
-  development, as [Disabling minions](#disabling-minions) recommends, or give the wait a
-  `:timeout`.
+* **With reloading enabled, as in development, a minion can deadlock with a code reload.** A
+  minion enters the executor when its thread first runs. Once another request is waiting to
+  reload code, a minion that has not entered it yet cannot do so until the reload has run, and the
+  reload waits for every request already running, including the one waiting on that minion.
+  Without a `:timeout` they wait forever, and so does every new request in the meantime. Any
+  thread in the Rails executor that a request waits on behaves the same way, on every Rails
+  version. Run minions inline in development, as [Disabling minions](#disabling-minions)
+  recommends, or give the wait a `:timeout`. On Rails 7.2 and 8.0, a minion that takes the load
+  lock itself, with `ActiveSupport::Dependencies.load_interlock`, also deadlocks against a caller
+  waiting on it. Rails itself has not taken that lock since it moved to Zeitwerk.
 
 ## Falcon and other fiber based servers
 
@@ -1468,13 +1471,18 @@ Reloading is held off while a minion runs, and ActiveRecord connections and the 
 managed the way Rails manages them during a request.
 
 **Who is affected.** Rails applications. There is nothing to configure, and for most applications
-this only removes surprises rather than creating them.
+this only removes surprises rather than creating them. The exception is development, below.
 
 **What to do.** Nothing, unless you have a reason to opt out:
 
 ~~~ruby
 ParallelMinion::Minion.executor = nil
 ~~~
+
+**In development**, with code reloading enabled, a minion can deadlock with a reload started by
+another request: the minion waits for the reload, and the reload waits for the request waiting on
+the minion. Run minions inline in development, as is worth doing for debugging anyway, or give
+the wait a `:timeout`. See [The Rails executor](https://minion.reidmorrison.com/rails.html#the-rails-executor).
 
 ### Register any context your scoping depends on
 
