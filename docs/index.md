@@ -155,7 +155,7 @@ Three things to notice, all covered step by step in the [Guide](guide.html):
 ## Compatibility
 
 Parallel Minion requires Ruby 3.2 or greater, and is tested on CRuby 3.2, 3.3, 3.4 and 4.0, and on
-JRuby 10.0 and 10.1.
+JRuby 10.0 and 10.1. It requires Semantic Logger 5.3 or greater, and works with v6.
 
 Rails is optional. When present, Rails 7.2, 8.0 and 8.1 are tested. JRuby is tested against
 Rails 7.2 only, since ActiveRecord's JDBC adapter has no Rails 8 release yet. Parallel Minion

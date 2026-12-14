@@ -18,5 +18,6 @@ gem "bigdecimal"
 gem "minitest", ">= 5.1", "< 6"
 gem "railties", "~> 8.1.1"
 gem "sqlite3", ">= 1.4", platform: :ruby
+gem "semantic_logger", ">= 6.0.0.beta1", "< 7"
 
 gemspec path: "../"

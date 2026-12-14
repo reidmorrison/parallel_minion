@@ -299,7 +299,8 @@ A minion that had to be waited for writes a third recording the wait.
 The minion's thread is named after its `:description`, so every log entry written inside the block
 is attributable to that minion. Semantic Logger tags and named tags from the calling thread are
 carried across automatically, so a request id set with `SemanticLogger.tagged` appears on the
-minion's entries too.
+minion's entries too. So is the silence level, so a minion created inside
+`SemanticLogger.silence` is silenced too.
 
 An inline minion logs under the name `Inline` rather than `Minion`, so the two are easy to tell
 apart in a log file.

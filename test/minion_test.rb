@@ -115,6 +115,14 @@ class MinionTest < Minitest::Test
           end
         end
 
+        it "copy across the silence level" do
+          minion = SemanticLogger.silence(:error) do
+            ParallelMinion::Minion.new(description: "Silence Test") { logger.info? }
+          end
+
+          refute minion.result
+        end
+
         it "logs messages" do
           minion = nil
           ParallelMinion::Minion.stub(:logger, logger) do

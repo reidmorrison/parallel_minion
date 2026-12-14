@@ -2,7 +2,7 @@
 layout: default
 title: Upgrading
 description: >-
-  Moving from v1.4 to v2.0: the Ruby 3.2 minimum, the #completed? change,
+  Moving from v1.4 to v2.0: the Ruby 3.2 and Semantic Logger 5.3 minimums, the #completed? change,
   minions running inside the Rails executor, and registering context handlers.
 ---
 
@@ -14,8 +14,8 @@ description: >-
 
 ## Upgrading to v2.0
 
-Most applications need no code changes. The minimum Ruby version has gone up, two behaviours
-changed, and one new setting is worth applying deliberately.
+Most applications need no code changes. The minimum Ruby and Semantic Logger versions have gone
+up, two behaviours changed, and one new setting is worth applying deliberately.
 
 ### Ruby 3.2 is now the minimum
 
@@ -28,6 +28,18 @@ than failing at runtime, so this surfaces immediately.
 its end of life and no longer receives security fixes.
 
 CRuby 3.2, 3.3, 3.4 and 4.0 are tested, along with JRuby 10.0 and 10.1.
+
+### Semantic Logger 5.3 is now the minimum
+
+v1.4 accepted any Semantic Logger v5. v2.0 requires **Semantic Logger 5.3 or greater**, and also
+accepts v6. A minion uses `SemanticLogger.context`, added in 5.3, to carry the calling thread's
+tags, named tags and silence level into its own thread.
+
+**Who is affected.** Anyone on Semantic Logger 5.0, 5.1 or 5.2. Bundler resolves this for you,
+upgrading Semantic Logger along with Parallel Minion unless something else holds it back.
+
+**What to do.** Usually nothing. A minion created inside `SemanticLogger.silence` is now silenced
+too, where before it logged at its usual level.
 
 ### `#completed?` no longer reports a blocked minion as finished
 

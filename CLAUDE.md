@@ -118,16 +118,20 @@ non-closing over its scope, in code comments or docs.
 
 ### What gets carried across the thread boundary
 
-A new thread starts with empty thread local state, so nothing propagates automatically. Five things
+A new thread starts with empty thread local state, so nothing propagates automatically. Four things
 are captured in the calling thread and rebuilt inside the minion:
 
-1. SemanticLogger tags (`capture_tags`)
-2. SemanticLogger named tags (`capture_named_tags`)
-3. ActiveRecord scopes for `Minion.scoped_classes` (`self.class.current_scopes`)
-4. The Rails executor, `Minion.executor`, into `@executor`
-5. Application context registered via `Minion.register_context` (`capture_contexts`)
+1. The SemanticLogger logging context (`SemanticLogger.context`): tags, named tags, and silence
+   level
+2. ActiveRecord scopes for `Minion.scoped_classes` (`self.class.current_scopes`)
+3. The Rails executor, `Minion.executor`, into `@executor`
+4. Application context registered via `Minion.register_context` (`capture_contexts`)
 
-The first four are captured in `run`, so they only apply to the threaded path. Contexts are
+The logging context belongs to Semantic Logger: the minion asks it for `SemanticLogger.context`
+and applies that with `SemanticLogger.with_context`, and does not read or rebuild the parts itself.
+Those two calls are why Semantic Logger 5.3 is the minimum.
+
+The first three are captured in `run`, so they only apply to the threaded path. Contexts are
 captured in `initialize` instead, so that capture always happens in the calling thread, applies to
 both paths, and a handler raising during capture surfaces from `Minion.new` rather than as a task
 failure. `run_in_context` nests one `around` per handler, first registered outermost, and raises if

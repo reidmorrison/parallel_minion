@@ -27,6 +27,11 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   life and are no longer tested. CRuby 3.2, 3.3, 3.4 and 4.0 are tested, along with JRuby 10.0 and
   10.1.
 - Rails 5.1 through 7.1 are no longer tested. Rails 7.2, 8.0 and 8.1 are.
+- Semantic Logger 5.3 is now the minimum, up from 5.0. A minion hands the calling thread's
+  logging context to its own thread with `SemanticLogger.context` and
+  `SemanticLogger.with_context`, which 5.3 added. The context includes the silence level, so a
+  minion created inside `SemanticLogger.silence` is now silenced too, where before it got only
+  the tags and named tags.
 
 ### Added
 
@@ -44,6 +49,7 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   timeout returned `nil`, indistinguishable from a minion that returned `nil` itself, so code
   that treated the value as an answer failed open exactly when the system was slow.
 - `ParallelMinion::Minion.executor` sets the executor to run each minion in.
+- Semantic Logger v6 is supported, as well as v5.
 
 ### Fixed
 

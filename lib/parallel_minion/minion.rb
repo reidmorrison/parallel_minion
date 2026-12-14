@@ -485,9 +485,8 @@ module ParallelMinion
     # rubocop:enable Lint/RescueException
 
     def run(contexts, &block)
-      # Capture tags from current thread
-      tags       = capture_tags
-      named_tags = capture_named_tags
+      # Capture the logging context from current thread: its tags, named tags, and silence level
+      log_context = SemanticLogger.context
 
       # Captures scopes from current thread. Only applicable for AR models
       scopes     = self.class.current_scopes if defined?(ActiveRecord::Base)
@@ -501,27 +500,25 @@ module ParallelMinion
       @thread = Thread.new(*arguments) do
         Thread.current.name = "#{description}-#{Thread.current.object_id}"
 
-        # Copy logging tags from parent thread, if any
-        SemanticLogger.tagged(*tags) do
-          SemanticLogger.named_tagged(named_tags) do
-            logger.public_send(self.class.started_log_level, "Started #{description}")
-            # rubocop:disable-next Lint/RescueException
-            begin
-              proc = proc { with_executor { run_in_context(contexts) { run_in_scope(scopes, &block) } } }
-              logger.measure(
-                self.class.completed_log_level,
-                "Completed #{description}",
-                log_exception:      log_exception,
-                on_exception_level: on_exception_level,
-                metric:             metric,
-                &proc
-              )
-            rescue Exception => e
-              @exception = e
-              nil
-            ensure
-              cleanup
-            end
+        # Log with the parent thread's logging context
+        SemanticLogger.with_context(log_context) do
+          logger.public_send(self.class.started_log_level, "Started #{description}")
+          # rubocop:disable-next Lint/RescueException
+          begin
+            proc = proc { with_executor { run_in_context(contexts) { run_in_scope(scopes, &block) } } }
+            logger.measure(
+              self.class.completed_log_level,
+              "Completed #{description}",
+              log_exception:      log_exception,
+              on_exception_level: on_exception_level,
+              metric:             metric,
+              &proc
+            )
+          rescue Exception => e
+            @exception = e
+            nil
+          ensure
+            cleanup
           end
         end
       end
@@ -597,16 +594,6 @@ module ParallelMinion
       raise("A ParallelMinion::Minion context handler did not yield, #{description} never ran") unless reached
 
       result
-    end
-
-    def capture_tags
-      tags = SemanticLogger.tags
-      tags.nil? || tags.empty? ? nil : tags.dup
-    end
-
-    def capture_named_tags
-      named_tags = SemanticLogger.named_tags
-      named_tags.nil? || named_tags.empty? ? nil : named_tags.dup
     end
 
     def run_in_scope(scopes, &block)
