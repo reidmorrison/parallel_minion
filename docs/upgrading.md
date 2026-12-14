@@ -81,7 +81,7 @@ calling thread can return rows it should not.
 ~~~ruby
 # config/initializers/parallel_minion.rb
 ParallelMinion::Minion.register_context(
-  capture: -> { Current.attributes },
+  capture: -> { Current.attributes.dup },
   around:  ->(attributes, &block) { Current.set(**attributes, &block) }
 )
 ~~~

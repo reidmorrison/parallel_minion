@@ -895,11 +895,17 @@ ParallelMinion::Minion.register_context(
 runs inside the minion with that value, and **must yield**: the minion's task runs in the block
 it is given.
 
-For Rails `Current` attributes:
+`around` runs when the minion's thread starts, which can be after the caller has moved on. So
+`capture` must return a value the caller cannot change in the meantime, copying it where it has
+to. Otherwise a loop that sets the tenant and creates a minion for each one can hand every minion
+the last tenant.
+
+For Rails `Current` attributes, where `attributes` is the live hash behind `Current` and so has to
+be copied:
 
 ~~~ruby
 ParallelMinion::Minion.register_context(
-  capture: -> { Current.attributes },
+  capture: -> { Current.attributes.dup },
   around:  ->(attributes, &block) { Current.set(**attributes, &block) }
 )
 ~~~
@@ -1431,7 +1437,7 @@ calling thread can return rows it should not.
 ~~~ruby
 # config/initializers/parallel_minion.rb
 ParallelMinion::Minion.register_context(
-  capture: -> { Current.attributes },
+  capture: -> { Current.attributes.dup },
   around:  ->(attributes, &block) { Current.set(**attributes, &block) }
 )
 ~~~

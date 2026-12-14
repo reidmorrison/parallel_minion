@@ -32,7 +32,7 @@ module ParallelMinion # :nodoc:
     #    in file config/initializers/parallel_minion.rb
     #
     #   ParallelMinion::Minion.register_context(
-    #     capture: -> { Current.attributes },
+    #     capture: -> { Current.attributes.dup },
     #     around:  ->(attributes, &block) { Current.set(**attributes, &block) }
     #   )
     config.parallel_minion = ::ParallelMinion::Minion

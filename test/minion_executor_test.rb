@@ -79,12 +79,31 @@ class MinionExecutorTest < Minitest::Test
       ParallelMinion::Minion.executor = executor
 
       ParallelMinion::Minion.register_context(
-        capture: -> { ExecutorTestCurrent.attributes },
+        capture: -> { ExecutorTestCurrent.attributes.dup },
         around:  ->(attributes, &block) { ExecutorTestCurrent.set(**attributes, &block) }
       )
       ExecutorTestCurrent.tenant = "acme"
 
       minion = ParallelMinion::Minion.new(description: "Test") { ExecutorTestCurrent.tenant }
+
+      assert_equal "acme", minion.result
+    end
+
+    it "carry Current as it was when the minion was created, as the documented handler does" do
+      gate = Thread::Queue.new
+      # Registered first, so it is outermost and holds the minion back until the caller has
+      # moved on, the way a busy scheduler can
+      ParallelMinion::Minion.register_context(capture: -> {}, around: ->(_, &block) { gate.pop && block.call })
+      ParallelMinion::Minion.register_context(
+        capture: -> { ExecutorTestCurrent.attributes.dup },
+        around:  ->(attributes, &block) { ExecutorTestCurrent.set(**attributes, &block) }
+      )
+      ExecutorTestCurrent.tenant = "acme"
+
+      minion = ParallelMinion::Minion.new(description: "Test") { ExecutorTestCurrent.tenant }
+      # Without the dup the minion would read the caller's live hash, and see this tenant instead
+      ExecutorTestCurrent.tenant = "globex"
+      gate << :go
 
       assert_equal "acme", minion.result
     end

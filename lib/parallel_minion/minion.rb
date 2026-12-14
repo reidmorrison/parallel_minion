@@ -128,6 +128,10 @@ module ParallelMinion
     #     Called in the thread creating the Minion, before it starts. Returns the value to
     #     carry across, which is passed to `around`.
     #
+    #     Return a copy of anything the caller can change afterwards. `around` reads the value
+    #     when the Minion's thread starts, which can be after the caller has moved on, so a
+    #     live object hands the Minion whatever the caller changed it to in the meantime.
+    #
     #   :around [Proc]
     #     Called in the Minion with the captured value, and *must* yield. The Minion's task
     #     runs in the supplied block, so re-establish the context around the yield.
@@ -145,9 +149,9 @@ module ParallelMinion
     #     around:  ->(tenant, &block) { ActsAsTenant.with_tenant(tenant, &block) }
     #   )
     #
-    # Example: Rails Current attributes
+    # Example: Rails Current attributes, copied since `attributes` is Current's live hash
     #   ParallelMinion::Minion.register_context(
-    #     capture: -> { Current.attributes },
+    #     capture: -> { Current.attributes.dup },
     #     around:  ->(attributes, &block) { Current.set(**attributes, &block) }
     #   )
     def self.register_context(capture:, around:)
