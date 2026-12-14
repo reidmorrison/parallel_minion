@@ -89,6 +89,9 @@ class MinionFiberSchedulerTest < Minitest::Test
           task.async do
             Thread.current[:request_id] = request_id
             SemanticLogger.tagged(request_id) do
+              # Let the other request set its own values first, so that values shared by the
+              # whole thread would show up as the wrong request's here
+              sleep 0.01
               ParallelMinion::Minion.new(description: "Test") do
                 [Thread.current[:request_id], SemanticLogger.tags]
               end.result
@@ -129,6 +132,8 @@ class MinionFiberSchedulerTest < Minitest::Test
           requests = %w[acme globex].map do |tenant|
             task.async do
               FiberSchedulerTestCurrent.tenant = tenant
+              # Let the other request set its tenant first, as in the test above
+              sleep 0.01
               seen = ParallelMinion::Minion.new(description: "Test") { FiberSchedulerTestCurrent.tenant }.result
               [seen, FiberSchedulerTestCurrent.tenant]
             end
