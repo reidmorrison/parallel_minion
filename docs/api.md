@@ -226,6 +226,8 @@ ParallelMinion::Minion.register_context(
 ~~~
 
 * `capture` runs in the thread creating the minion and returns the value to carry across.
+  Return a copy of anything the caller can change afterwards, since `around` reads it when the
+  minion's thread starts.
 * `around` runs inside the minion with that value and **must yield**.
 
 Handlers run in registration order, first registered outermost, and run on the inline path too.

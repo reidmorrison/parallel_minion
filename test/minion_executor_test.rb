@@ -101,7 +101,8 @@ class MinionExecutorTest < Minitest::Test
       ExecutorTestCurrent.tenant = "acme"
 
       minion = ParallelMinion::Minion.new(description: "Test") { ExecutorTestCurrent.tenant }
-      # Without the dup the minion would read the caller's live hash, and see this tenant instead
+      # Before Rails 8.1 `attributes` is the live hash, so without the dup the minion would see this
+      # tenant instead. From 8.1 it returns a copy, and this passes either way.
       ExecutorTestCurrent.tenant = "globex"
       gate << :go
 

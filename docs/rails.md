@@ -93,10 +93,11 @@ it is given.
 `around` runs when the minion's thread starts, which can be after the caller has moved on. So
 `capture` must return a value the caller cannot change in the meantime, copying it where it has
 to. Otherwise a loop that sets the tenant and creates a minion for each one can hand every minion
-the last tenant.
+the last tenant. A shallow copy such as `dup` covers values the caller replaces, like the current
+tenant. An object the caller changes in place, such as an array it appends to, needs copying too.
 
-For Rails `Current` attributes, where `attributes` is the live hash behind `Current` and so has to
-be copied:
+For Rails `Current` attributes. The `dup` matters before Rails 8.1, where `attributes` is the live
+hash behind `Current`. From 8.1 it already returns a copy, and the `dup` is harmless:
 
 ~~~ruby
 ParallelMinion::Minion.register_context(

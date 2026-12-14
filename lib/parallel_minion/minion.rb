@@ -131,6 +131,8 @@ module ParallelMinion
     #     Return a copy of anything the caller can change afterwards. `around` reads the value
     #     when the Minion's thread starts, which can be after the caller has moved on, so a
     #     live object hands the Minion whatever the caller changed it to in the meantime.
+    #     A shallow copy only covers values the caller replaces: copy any object it changes in
+    #     place as well.
     #
     #   :around [Proc]
     #     Called in the Minion with the captured value, and *must* yield. The Minion's task
@@ -149,7 +151,7 @@ module ParallelMinion
     #     around:  ->(tenant, &block) { ActsAsTenant.with_tenant(tenant, &block) }
     #   )
     #
-    # Example: Rails Current attributes, copied since `attributes` is Current's live hash
+    # Example: Rails Current attributes, copied since before Rails 8.1 `attributes` is the live hash
     #   ParallelMinion::Minion.register_context(
     #     capture: -> { Current.attributes.dup },
     #     around:  ->(attributes, &block) { Current.set(**attributes, &block) }
