@@ -187,6 +187,13 @@ new thread reaches the minion body whenever it is first scheduled, which can be 
 happens to be set at that later moment. That surfaced as a rare CI failure where a fire-and-forget
 minion from an earlier test fired the *next* test's `to_complete` hook.
 
+The railtie leaves `Minion.executor` unset when `config.allow_concurrency` is `false`. Rails then
+registers a hook that holds one process wide monitor for the whole of every executor run, so a
+minion entering the executor waits for its caller's run to end, while the caller waits for it in
+`#result`: a deadlock in every environment. Minions run outside the executor there, as in 1.x. The
+decision belongs to the railtie, which owns reading the application's configuration; `Minion` only
+uses whatever executor it is given. `test/railtie_test.rb` covers both settings.
+
 Only the threaded path is wrapped. Inline minions run in the caller's thread, which already has the
 caller's execution context, and wrapping it would reset that thread's `CurrentAttributes` when the
 minion finished. This is a deliberate exception to the mirror rule above.
@@ -216,6 +223,8 @@ attributes.
 This split is mirrored in the tests, and should be preserved:
 - `test/minion_test.rb` deliberately never requires Rails or AR, proving the gem stands alone.
 - `test/minion_scope_test.rb` requires `active_record` and exercises scope copying against sqlite3.
+- `test/railtie_test.rb` boots a real Rails application, but in a child process, so Rails is never
+  loaded into the suite's own process.
 
 ## Gotchas
 

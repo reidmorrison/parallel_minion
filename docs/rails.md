@@ -199,7 +199,7 @@ Nothing needs configuring. To opt out:
 ParallelMinion::Minion.executor = nil
 ~~~
 
-Three details worth knowing:
+Four details worth knowing:
 
 * Only minions that run on their own thread are wrapped. An inline minion runs in the calling
   thread, which already has the caller's execution context.
@@ -216,6 +216,11 @@ Three details worth knowing:
   recommends, or give the wait a `:timeout`. On Rails 7.2 and 8.0, a minion that takes the load
   lock itself, with `ActiveSupport::Dependencies.load_interlock`, also deadlocks against a caller
   waiting on it. Rails itself has not taken that lock since it moved to Zeitwerk.
+* **With `config.allow_concurrency = false`, minions run outside the executor.** Rails then runs
+  one executor block at a time, and a minion's caller is already inside one, so a minion could
+  never start. They run as they did before 2.0 instead, still in parallel with each other. If your
+  code really is not thread safe, which is what that setting declares, run minions inline, as
+  described under [Disabling minions](#disabling-minions).
 
 ## Falcon and other fiber based servers
 

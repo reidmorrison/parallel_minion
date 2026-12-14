@@ -16,6 +16,7 @@ gem "activerecord", "~> 8.0.0"
 gem "base64"
 gem "bigdecimal"
 gem "minitest", ">= 5.1", "< 6"
+gem "railties", "~> 8.0.0"
 gem "sqlite3", ">= 1.4", platform: :ruby
 
 gemspec path: "../"

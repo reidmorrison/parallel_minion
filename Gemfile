@@ -21,4 +21,6 @@ gem "activerecord", "~> 7.2"
 gem "base64"
 gem "bigdecimal"
 gem "minitest", ">= 5.1", "< 6"
+# Boots a real Rails application in test/railtie_test.rb, in a child process
+gem "railties", "~> 7.2"
 gem "sqlite3", ">= 1.4", platform: :ruby

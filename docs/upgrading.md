@@ -57,6 +57,8 @@ managed the way Rails manages them during a request.
 
 **Who is affected.** Rails applications. There is nothing to configure, and for most applications
 this only removes surprises rather than creating them. The exception is development, below.
+Applications that set `config.allow_concurrency = false` are not affected at all: minions run
+outside the executor there, as before.
 
 **What to do.** Nothing, unless you have a reason to opt out:
 
