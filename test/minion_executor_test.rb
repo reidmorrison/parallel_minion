@@ -2,6 +2,9 @@ require_relative "test_helper"
 require "active_support"
 require "active_support/executor"
 require "active_support/current_attributes"
+require "active_support/dependencies"
+require "tmpdir"
+require "zeitwerk"
 
 # Must be a named constant, ActiveSupport::CurrentAttributes keys its instances by class name
 class ExecutorTestCurrent < ActiveSupport::CurrentAttributes
@@ -79,12 +82,32 @@ class MinionExecutorTest < Minitest::Test
       ParallelMinion::Minion.executor = executor
 
       ParallelMinion::Minion.register_context(
-        capture: -> { ExecutorTestCurrent.attributes },
+        capture: -> { ExecutorTestCurrent.attributes.dup },
         around:  ->(attributes, &block) { ExecutorTestCurrent.set(**attributes, &block) }
       )
       ExecutorTestCurrent.tenant = "acme"
 
       minion = ParallelMinion::Minion.new(description: "Test") { ExecutorTestCurrent.tenant }
+
+      assert_equal "acme", minion.result
+    end
+
+    it "carry Current as it was when the minion was created, as the documented handler does" do
+      gate = Thread::Queue.new
+      # Registered first, so it is outermost and holds the minion back until the caller has
+      # moved on, the way a busy scheduler can
+      ParallelMinion::Minion.register_context(capture: -> {}, around: ->(_, &block) { gate.pop && block.call })
+      ParallelMinion::Minion.register_context(
+        capture: -> { ExecutorTestCurrent.attributes.dup },
+        around:  ->(attributes, &block) { ExecutorTestCurrent.set(**attributes, &block) }
+      )
+      ExecutorTestCurrent.tenant = "acme"
+
+      minion = ParallelMinion::Minion.new(description: "Test") { ExecutorTestCurrent.tenant }
+      # Before Rails 8.1 `attributes` is the live hash, so without the dup the minion would see this
+      # tenant instead. From 8.1 it returns a copy, and this passes either way.
+      ExecutorTestCurrent.tenant = "globex"
+      gate << :go
 
       assert_equal "acme", minion.result
     end
@@ -108,19 +131,42 @@ class MinionExecutorTest < Minitest::Test
       assert_empty drain(events)
     end
 
-    it "permit concurrent loads while waiting for the minion" do
+    # #result waits holding the caller's share of the reloading interlock. That only deadlocks if
+    # the minion needs the load lock, which the classic autoloader took and Zeitwerk never does.
+    it "let a minion autoload while its caller waits holding the reloading interlock" do
+      # What railties registers on the application executor when reloading is enabled
+      interlock_hook = Module.new do
+        def self.run
+          ActiveSupport::Dependencies.interlock.start_running
+        end
+
+        def self.complete(_state)
+          ActiveSupport::Dependencies.interlock.done_running
+        end
+      end
+      executor.register_hook(interlock_hook, outer: true)
       ParallelMinion::Minion.executor = executor
-      permitted = false
-      permit    = lambda do |&block|
-        permitted = true
-        block.call
-      end
 
-      ActiveSupport::Dependencies.interlock.stub(:permit_concurrent_loads, permit) do
-        ParallelMinion::Minion.new(description: "Test") { sleep 0.1 }.result
-      end
+      Dir.mktmpdir do |dir|
+        File.write(File.join(dir, "executor_test_autoloaded.rb"), "module ExecutorTestAutoloaded; end\n")
+        loader = Zeitwerk::Loader.new
+        loader.push_dir(dir)
+        loader.enable_reloading
+        loader.setup
 
-      assert permitted, "Expected #result to wait inside interlock.permit_concurrent_loads"
+        begin
+          minion = executor.wrap do
+            ParallelMinion::Minion.new(description: "Test", timeout: 2_000) { ExecutorTestAutoloaded.name }.
+              tap(&:result)
+          end
+
+          refute_predicate minion, :timed_out?
+          assert_equal "ExecutorTestAutoloaded", minion.result
+        ensure
+          loader.unload
+          loader.unregister
+        end
+      end
     end
   end
 end

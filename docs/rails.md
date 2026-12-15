@@ -3,7 +3,8 @@ layout: default
 title: Rails
 description: >-
   Rails integration: the railtie, carrying request context into a minion,
-  ActiveRecord scopes, database connections, the Rails executor, and testing.
+  ActiveRecord scopes, database connections, the Rails executor, Falcon and other fiber based
+  servers, and testing.
 ---
 
 
@@ -90,11 +91,18 @@ ParallelMinion::Minion.register_context(
 runs inside the minion with that value, and **must yield**: the minion's task runs in the block
 it is given.
 
-For Rails `Current` attributes:
+`around` runs when the minion's thread starts, which can be after the caller has moved on. So
+`capture` must return a value the caller cannot change in the meantime, copying it where it has
+to. Otherwise a loop that sets the tenant and creates a minion for each one can hand every minion
+the last tenant. A shallow copy such as `dup` covers values the caller replaces, like the current
+tenant. An object the caller changes in place, such as an array it appends to, needs copying too.
+
+For Rails `Current` attributes. The `dup` matters before Rails 8.1, where `attributes` is the live
+hash behind `Current`. From 8.1 it already returns a copy, and the `dup` is harmless:
 
 ~~~ruby
 ParallelMinion::Minion.register_context(
-  capture: -> { Current.attributes },
+  capture: -> { Current.attributes.dup },
   around:  ->(attributes, &block) { Current.set(**attributes, &block) }
 )
 ~~~
@@ -185,19 +193,83 @@ executor is what gives that thread the framework's own semantics: reloading is h
 minion runs, and ActiveRecord connections and the query cache are managed the way Rails manages
 them for a request.
 
-Nothing needs configuring. To opt out:
+Nothing needs configuring. To opt out, do it in an initializer:
 
 ~~~ruby
+# config/initializers/parallel_minion.rb
 ParallelMinion::Minion.executor = nil
 ~~~
 
-Two details worth knowing:
+Not in `config/application.rb` or an environment file, not even as
+`config.parallel_minion.executor = nil`: the railtie assigns the executor after both have been
+read, and would replace it.
+
+Four details worth knowing:
 
 * Only minions that run on their own thread are wrapped. An inline minion runs in the calling
   thread, which already has the caller's execution context.
 * Context handlers registered with `register_context` run **inside** the executor. The executor
   resets `CurrentAttributes` when it starts, so a handler carrying `Current` across has to run
   inside it to survive. Parallel Minion arranges this for you.
+* **With reloading enabled, as in development, a minion can deadlock with a code reload.** A
+  minion enters the executor when its thread first runs. Once another request is waiting to
+  reload code, a minion that has not entered it yet cannot do so until the reload has run, and the
+  reload waits for every request already running, including the one waiting on that minion.
+  Without a `:timeout` they wait forever, and so does every new request in the meantime. Any
+  thread in the Rails executor that a request waits on behaves the same way, on every Rails
+  version. Run minions inline in development, as [Disabling minions](#disabling-minions)
+  recommends, or give the wait a `:timeout`. On Rails 7.2 and 8.0, a minion that takes the load
+  lock itself, with `ActiveSupport::Dependencies.load_interlock`, also deadlocks against a caller
+  waiting on it. Rails itself has not taken that lock since it moved to Zeitwerk.
+* **With `config.allow_concurrency = false`, minions run outside the executor.** Rails then runs
+  one executor block at a time, and a minion's caller is already inside one, so a minion could
+  never start. They run as they did before 2.0 instead, still in parallel with each other. Make
+  the setting in `config/application.rb` or an environment file, as usual. Made in
+  `config/initializers` it still works, except that minions created while the application boots
+  may run inside the executor. In an `after_initialize` hook declared there, it comes too late to
+  be seen at all. If your code really is not thread safe, which is what that setting declares,
+  run minions inline, as described under [Disabling minions](#disabling-minions).
+
+## Falcon and other fiber based servers
+
+Minions work under [Falcon](https://github.com/socketry/falcon), and anywhere else code runs
+inside an [Async](https://github.com/socketry/async) reactor. There is nothing to configure in
+Parallel Minion itself.
+
+Falcon serves each request on its own fiber, with many requests sharing one thread. A minion
+created from one of those fibers is still a thread of its own. While `#result` waits for it, the
+request's fiber hands control back to the scheduler, so the other requests sharing the thread
+carry on being served. `:timeout` and `:on_timeout` behave exactly as they do on a threaded
+server.
+
+Rails itself should run with fiber isolation under Falcon:
+
+<!-- doc-test: skip needs a Rails application -->
+~~~ruby
+# config/application.rb, inside the Application class
+config.active_support.isolation_level = :fiber
+~~~
+
+That makes `CurrentAttributes`, and each request's ActiveRecord connection, belong to the
+request's fiber rather than to the thread it shares with other requests. Without it, requests on
+the same thread overwrite each other's `Current` values, and the minions they create inherit the
+mix-up.
+
+Context handlers need no changes. `capture` runs in the fiber creating the minion, and
+`Thread.current[...]`, despite its name, is local to that fiber. So each minion is handed the
+context of the request that created it.
+
+Two things work differently than on a threaded server:
+
+* **Pool size.** The formula under [Database connections](#database-connections) assumes one
+  request per thread. A Falcon process serves many requests at once, each holding its own
+  connection under fiber isolation, so size the pool for the requests in flight per process, each
+  plus its minions.
+* **A minion's block runs on an ordinary thread**, with no scheduler. A library that is not fiber
+  aware blocks only the minion's own thread, rather than every request sharing the caller's,
+  provided it releases the GVL while it waits.
+
+Async and Falcon need CRuby, so this is tested on CRuby only.
 
 ## Disabling minions
 
@@ -213,7 +285,8 @@ end
 ~~~
 
 This is worth doing in development. The block runs on your own stack, so a breakpoint inside a
-minion behaves normally and backtraces make sense.
+minion behaves normally and backtraces make sense. It also rules out the deadlock with code
+reloading described under [The Rails executor](#the-rails-executor).
 
 It is also useful in production, for two things covered in [Tuning](tuning.html#step-8-prove-the-benefit):
 proving what minions are actually buying you, and ruling concurrency in or out when something is

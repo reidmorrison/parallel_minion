@@ -19,7 +19,7 @@ Key facts:
 - [Introduction](https://raw.githubusercontent.com/reidmorrison/parallel_minion/main/docs/index.md): What a minion is, when parallelism actually helps under the GVL, installation, and a first working example.
 - [Guide](https://raw.githubusercontent.com/reidmorrison/parallel_minion/main/docs/guide.md): The step by step manual, building from one minion to several: collecting results, passing arguments, exception handling, timeouts, `#timed_out?`, `:on_timeout`, a worked before/after example, and running with minions disabled.
 - [Tuning](https://raw.githubusercontent.com/reidmorrison/parallel_minion/main/docs/tuning.md): Measuring before parallelizing, naming a `:metric` on each minion, reading the duration and wait metrics on a dashboard, and running experiments to work out how to divide up the work so no single minion sets the floor.
-- [Rails](https://raw.githubusercontent.com/reidmorrison/parallel_minion/main/docs/rails.md): Rails integration: setup, carrying request context into a minion with `register_context`, ActiveRecord scopes, database connections, the Rails executor, disabling minions, and testing.
+- [Rails](https://raw.githubusercontent.com/reidmorrison/parallel_minion/main/docs/rails.md): Rails integration: setup, carrying request context into a minion with `register_context`, ActiveRecord scopes, database connections, the Rails executor, Falcon and other fiber based servers, disabling minions, and testing.
 - [Reference](https://raw.githubusercontent.com/reidmorrison/parallel_minion/main/docs/api.md): Every constructor option, instance method, and class setting, plus what is logged.
 
 ## Optional

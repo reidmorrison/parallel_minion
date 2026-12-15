@@ -139,6 +139,11 @@ ParallelMinion::Minion.new(
 end
 ~~~
 
+Inside a `SemanticLogger.silence` block, this log is written as long as the silence level lets
+`:on_exception_level` through, on Semantic Logger v6. Semantic Logger v5 writes nothing for a
+minion whose completed level is silenced, its failure included, so there create such a minion
+outside any `silence` block.
+
 ## Instance methods
 
 ### `#result`
@@ -226,6 +231,8 @@ ParallelMinion::Minion.register_context(
 ~~~
 
 * `capture` runs in the thread creating the minion and returns the value to carry across.
+  Return a copy of anything the caller can change afterwards, since `around` reads it when the
+  minion's thread starts.
 * `around` runs inside the minion with that value and **must yield**.
 
 Handlers run in registration order, first registered outermost, and run on the inline path too.
@@ -256,10 +263,15 @@ needs `register_context` instead. See [Rails](rails.html#activerecord-scopes).
 The Rails executor each minion runs inside. Assigned automatically by the railtie.
 
 ~~~ruby
+# config/initializers/parallel_minion.rb
 ParallelMinion::Minion.executor = nil   # opt out
 ~~~
 
-Default: `nil` without Rails, `Rails.application.executor` with it
+Opt out in an initializer, as above. Set in `config/application.rb` or an environment file, it is
+replaced by the railtie.
+
+Default: `nil` without Rails, `Rails.application.executor` with it, unless the application sets
+`config.allow_concurrency = false`. See [Rails](rails.html#the-rails-executor).
 
 ### `.started_log_level` / `.completed_log_level`
 
@@ -292,7 +304,9 @@ A minion that had to be waited for writes a third recording the wait.
 The minion's thread is named after its `:description`, so every log entry written inside the block
 is attributable to that minion. Semantic Logger tags and named tags from the calling thread are
 carried across automatically, so a request id set with `SemanticLogger.tagged` appears on the
-minion's entries too.
+minion's entries too. So is the silence level, so a minion created inside
+`SemanticLogger.silence` is silenced too, though on Semantic Logger v6 it still logs a failure
+at an `:on_exception_level` that the silence level lets through.
 
 An inline minion logs under the name `Inline` rather than `Minion`, so the two are easy to tell
 apart in a log file.

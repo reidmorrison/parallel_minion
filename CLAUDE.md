@@ -118,16 +118,20 @@ non-closing over its scope, in code comments or docs.
 
 ### What gets carried across the thread boundary
 
-A new thread starts with empty thread local state, so nothing propagates automatically. Five things
+A new thread starts with empty thread local state, so nothing propagates automatically. Four things
 are captured in the calling thread and rebuilt inside the minion:
 
-1. SemanticLogger tags (`capture_tags`)
-2. SemanticLogger named tags (`capture_named_tags`)
-3. ActiveRecord scopes for `Minion.scoped_classes` (`self.class.current_scopes`)
-4. The Rails executor, `Minion.executor`, into `@executor`
-5. Application context registered via `Minion.register_context` (`capture_contexts`)
+1. The SemanticLogger logging context (`SemanticLogger.context`): tags, named tags, and silence
+   level
+2. ActiveRecord scopes for `Minion.scoped_classes` (`self.class.current_scopes`)
+3. The Rails executor, `Minion.executor`, into `@executor`
+4. Application context registered via `Minion.register_context` (`capture_contexts`)
 
-The first four are captured in `run`, so they only apply to the threaded path. Contexts are
+The logging context belongs to Semantic Logger: the minion asks it for `SemanticLogger.context`
+and applies that with `SemanticLogger.with_context`, and does not read or rebuild the parts itself.
+Those two calls are why Semantic Logger 5.3 is the minimum.
+
+The first three are captured in `run`, so they only apply to the threaded path. Contexts are
 captured in `initialize` instead, so that capture always happens in the calling thread, applies to
 both paths, and a handler raising during capture surfaces from `Minion.new` rather than as a task
 failure. `run_in_context` nests one `around` per handler, first registered outermost, and raises if
@@ -155,20 +159,50 @@ surfaces from `cleanup`'s own `rescue` and is recorded in `@exception`.
 wraps the thread body in it. That is what gives a thread Rails knows nothing about the framework's
 own semantics: reloading held off for the duration, connections and query cache returned at the end.
 
-Two ordering constraints, both load-bearing:
+The executor must be **outside** `run_in_context`. It calls `CurrentAttributes.clear_all` from both
+its run and complete hooks, so contexts applied outside it are wiped before the task runs.
+`test/minion_executor_test.rb` locks this in and fails if the nesting is swapped.
 
-- The executor must be **outside** `run_in_context`. It calls `CurrentAttributes.clear_all` from
-  both its run and complete hooks, so contexts applied outside it are wiped before the task runs.
-  `test/minion_executor_test.rb` locks this in and fails if the nesting is swapped.
-- `#result` waits inside `interlock.permit_concurrent_loads`. The waiting thread is usually in the
-  executor itself holding the interlock, and a minion that autoloads while the caller blocks on it
-  deadlocks. Real on Rails 7.2, a no-op from 8.1 where Zeitwerk retired the loading interlock.
+`#result` deliberately does **not** wait inside `interlock.permit_concurrent_loads`, which it did
+until shortly before 2.0. That call yields the caller's shares of the reloading interlock so that
+another thread can take the *load* lock, and only the classic autoloader ever took it: with
+Zeitwerk nothing does, so on Rails 7.2 and 8.0 it prevented nothing, and from 8.1 it is a no-op.
+It did harm. Shares are counted per thread, so under Falcon one request fiber yielding gave up the
+shares of every fiber on the thread, and overlapping requests could leave one behind for good,
+after which a reload from another thread hung. `test/minion_fiber_scheduler_test.rb` fails if it
+comes back on Rails 7.2 or 8.0, provided the test keeps `Minion.executor` set, since only a minion
+in the executor ever yielded. `test/minion_executor_test.rb` checks that a minion still autoloads
+while its caller waits. The one thing the change gave up: on Rails 7.2 and 8.0, a minion that calls
+`ActiveSupport::Dependencies.load_interlock` itself now deadlocks against its waiting caller.
+Rails does not call it, and docs/rails.md says so.
+
+With reloading enabled, a minion and a code reload can deadlock. The minion enters the executor
+when its thread first runs, not in `Minion.new`. Once another thread is waiting to reload, the
+executor's `start_running` blocks a minion that has not entered yet until the reload has run, and
+the reload waits for every running request, including the minion's caller waiting in `#result`. Only
+`:timeout` bounds it. It holds for any executor-wrapped thread a request waits on, on every Rails
+version, so it is documented in `docs/rails.md` rather than worked around. Do not "fix" it by
+yielding the caller's shares compatibly with unloading: that lets a reload run under a request
+that is mid-execution, which is what the interlock exists to prevent.
 
 `with_executor` uses `@executor`, captured by `run`, and must not read `Minion.executor` itself. A
 new thread reaches the minion body whenever it is first scheduled, which can be well after
 `Minion.new` returned, so reading the class setting in there binds the minion to whatever executor
 happens to be set at that later moment. That surfaced as a rare CI failure where a fire-and-forget
 minion from an earlier test fired the *next* test's `to_complete` hook.
+
+The railtie withdraws `Minion.executor` when `config.allow_concurrency` is `false`. Rails then
+registers a hook that holds one process wide monitor for the whole of every executor run, so a
+minion entering the executor waits for its caller's run to end, while the caller waits for it in
+`#result`: a deadlock in every environment. Minions run outside the executor there, as in 1.x. The
+decision belongs to the railtie, which owns reading the application's configuration; `Minion` only
+uses whatever executor it is given. It decides in its initializer, and again in an
+`after_initialize` hook registered from there: railtie initializers run before the application's
+`config/initializers`, and Rails reads the setting only after every `after_initialize` hook.
+Registered from the initializer, the hook runs after those from `config/application.rb` and the
+environment files. Keep the check in the initializer too: with only the late one, minions created
+while booting enter the executor, and one whose thread starts after Rails installs its lock holds
+that lock and stops every request. `test/railtie_test.rb` covers the setting made in each place.
 
 Only the threaded path is wrapped. Inline minions run in the caller's thread, which already has the
 caller's execution context, and wrapping it would reset that thread's `CurrentAttributes` when the
@@ -199,6 +233,8 @@ attributes.
 This split is mirrored in the tests, and should be preserved:
 - `test/minion_test.rb` deliberately never requires Rails or AR, proving the gem stands alone.
 - `test/minion_scope_test.rb` requires `active_record` and exercises scope copying against sqlite3.
+- `test/railtie_test.rb` boots a real Rails application, but in a child process, so Rails is never
+  loaded into the suite's own process.
 
 ## Gotchas
 

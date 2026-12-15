@@ -4,16 +4,21 @@ source "https://rubygems.org"
 
 gem "amazing_print"
 gem "appraisal"
+gem "async", platform: :ruby
 gem "rake"
 gem "rubocop"
 gem "rubocop-minitest"
 gem "rubocop-rake"
 gem "simplecov", require: false
 gem "solargraph"
+gem "zeitwerk"
 gem "activerecord", "~> 7.2"
 gem "base64"
 gem "bigdecimal"
 gem "minitest", ">= 5.1", "< 6"
+gem "railties", "~> 7.2"
 gem "sqlite3", ">= 1.4", platform: :ruby
+gem "semantic_logger", "~> 5.3"
+gem "activerecord-jdbcsqlite3-adapter", "~> 72.0", platform: :jruby
 
 gemspec path: "../"

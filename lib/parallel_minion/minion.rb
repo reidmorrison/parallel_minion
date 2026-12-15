@@ -128,6 +128,12 @@ module ParallelMinion
     #     Called in the thread creating the Minion, before it starts. Returns the value to
     #     carry across, which is passed to `around`.
     #
+    #     Return a copy of anything the caller can change afterwards. `around` reads the value
+    #     when the Minion's thread starts, which can be after the caller has moved on, so a
+    #     live object hands the Minion whatever the caller changed it to in the meantime.
+    #     A shallow copy only covers values the caller replaces: copy any object it changes in
+    #     place as well.
+    #
     #   :around [Proc]
     #     Called in the Minion with the captured value, and *must* yield. The Minion's task
     #     runs in the supplied block, so re-establish the context around the yield.
@@ -145,9 +151,9 @@ module ParallelMinion
     #     around:  ->(tenant, &block) { ActsAsTenant.with_tenant(tenant, &block) }
     #   )
     #
-    # Example: Rails Current attributes
+    # Example: Rails Current attributes, copied since before Rails 8.1 `attributes` is the live hash
     #   ParallelMinion::Minion.register_context(
-    #     capture: -> { Current.attributes },
+    #     capture: -> { Current.attributes.dup },
     #     around:  ->(attributes, &block) { Current.set(**attributes, &block) }
     #   )
     def self.register_context(capture:, around:)
@@ -377,7 +383,13 @@ module ParallelMinion
           min_duration: 0.01,
           metric:       wait_metric
         ) do
-          if permit_concurrent_loads { @thread.join(ms.nil? ? nil : ms / 1000) }.nil?
+          # Waits holding this thread's share of the Rails reloading interlock, if it has one,
+          # rather than yielding it. Rails counts shares per thread, so under a Fiber scheduler,
+          # yielding gives up the shares of every request fiber on the thread and can leave one
+          # behind for good. Rails itself never needs them yielded, since Zeitwerk never takes
+          # the load lock that yielding is for. Only a minion calling
+          # `ActiveSupport::Dependencies.load_interlock` itself does, on Rails 7.2 and 8.0.
+          if @thread.join(ms.nil? ? nil : ms / 1000).nil?
             @timed_out = true
             @thread.raise(@on_timeout.new("Minion: #{description} timed out")) if @on_timeout
             logger.warn("Timed out waiting for: #{description}")
@@ -390,7 +402,7 @@ module ParallelMinion
         # Ruby implementations with a relaxed memory model (JRuby, TruffleRuby) can read
         # stale values here, silently dropping an exception raised inside the minion.
         # Joining an already dead thread returns immediately.
-        permit_concurrent_loads { @thread.join }
+        @thread.join
       end
 
       @timed_out = false
@@ -473,9 +485,8 @@ module ParallelMinion
     # rubocop:enable Lint/RescueException
 
     def run(contexts, &block)
-      # Capture tags from current thread
-      tags       = capture_tags
-      named_tags = capture_named_tags
+      # Capture the logging context from current thread: its tags, named tags, and silence level
+      log_context = SemanticLogger.context
 
       # Captures scopes from current thread. Only applicable for AR models
       scopes     = self.class.current_scopes if defined?(ActiveRecord::Base)
@@ -489,27 +500,25 @@ module ParallelMinion
       @thread = Thread.new(*arguments) do
         Thread.current.name = "#{description}-#{Thread.current.object_id}"
 
-        # Copy logging tags from parent thread, if any
-        SemanticLogger.tagged(*tags) do
-          SemanticLogger.named_tagged(named_tags) do
-            logger.public_send(self.class.started_log_level, "Started #{description}")
-            # rubocop:disable-next Lint/RescueException
-            begin
-              proc = proc { with_executor { run_in_context(contexts) { run_in_scope(scopes, &block) } } }
-              logger.measure(
-                self.class.completed_log_level,
-                "Completed #{description}",
-                log_exception:      log_exception,
-                on_exception_level: on_exception_level,
-                metric:             metric,
-                &proc
-              )
-            rescue Exception => e
-              @exception = e
-              nil
-            ensure
-              cleanup
-            end
+        # Log with the parent thread's logging context
+        SemanticLogger.with_context(log_context) do
+          logger.public_send(self.class.started_log_level, "Started #{description}")
+          # rubocop:disable-next Lint/RescueException
+          begin
+            proc = proc { with_executor { run_in_context(contexts) { run_in_scope(scopes, &block) } } }
+            logger.measure(
+              self.class.completed_log_level,
+              "Completed #{description}",
+              log_exception:      log_exception,
+              on_exception_level: on_exception_level,
+              metric:             metric,
+              &proc
+            )
+          rescue Exception => e
+            @exception = e
+            nil
+          ensure
+            cleanup
           end
         end
       end
@@ -556,21 +565,6 @@ module ParallelMinion
       @executor ? @executor.wrap(&block) : block.call
     end
 
-    # Wait for the Minion without holding Rails back from reloading in the meantime.
-    #
-    # The waiting thread is usually inside the executor itself, holding the interlock, and
-    # cannot release it until the Minion it is blocked on returns. A Minion that autoloads
-    # in that window deadlocks against it.
-    #
-    # Only relevant when the Minion runs in the executor to begin with. This is a no-op as
-    # of Rails 8.1, where the loading interlock went away with the move to Zeitwerk, and
-    # does real work on the Rails versions before it.
-    def permit_concurrent_loads(&block)
-      return block.call unless @executor && defined?(ActiveSupport::Dependencies)
-
-      ActiveSupport::Dependencies.interlock.permit_concurrent_loads(&block)
-    end
-
     # Capture the registered application context in the thread creating the Minion.
     def capture_contexts
       self.class.context_handlers.map { |capture, around| [around, capture.call] }
@@ -600,16 +594,6 @@ module ParallelMinion
       raise("A ParallelMinion::Minion context handler did not yield, #{description} never ran") unless reached
 
       result
-    end
-
-    def capture_tags
-      tags = SemanticLogger.tags
-      tags.nil? || tags.empty? ? nil : tags.dup
-    end
-
-    def capture_named_tags
-      named_tags = SemanticLogger.named_tags
-      named_tags.nil? || named_tags.empty? ? nil : named_tags.dup
     end
 
     def run_in_scope(scopes, &block)
